@@ -59,6 +59,27 @@ del_caches() {
 		\) -prune "${action[@]}"
 }
 
+# copy utils
+# rcp [--mv] [rsync opts] SRC... DEST   local or ssh; --mv (first arg) moves instead of copying
+rcp() {
+	if [[ $1 != --mv ]]; then
+		rsync -ahP "$@"
+		return
+	fi
+	shift
+	rsync -ahP --remove-source-files "$@" || return
+
+	# dry run: don't touch anything
+	local s dry=' (-[a-zA-Z]*n[a-zA-Z]*|--dry-run) '
+	[[ " $* " =~ $dry ]] && return
+
+	# rsync leaves empty dirs behind, so clean up local ones
+	for s in "${@:1:$#-1}"; do
+		[[ -d $s ]] && find "$s" -depth -type d -empty -delete
+	done
+	return 0
+}
+
 # dotfiles utils
 # commits follow `<scope>: update #N`, numbered per scope
 #   dotup-status [scope...]   show changes and unpushed commits (all, or just those scopes)
