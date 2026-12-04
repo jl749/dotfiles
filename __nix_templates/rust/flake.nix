@@ -1,39 +1,51 @@
 {
-  description = "rust template";
+  description = "rust template (nix provides the toolchain, cargo manages crates)";
+
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    rust-overlay.url = "github:oxalica/rust-overlay";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs"; # reuse our nixpkgs instead of locking a second one
+    };
   };
+
   outputs =
     { nixpkgs, rust-overlay, ... }:
     let
       system = "x86_64-linux";
-
-      overlays = [ (import rust-overlay) ];
-      pkgs = import nixpkgs { inherit system overlays; };
-      rustToolchain = pkgs.rust-bin.nightly.latest.default.override {
-        extensions = [
-          "rust-src"
-          "rust-analyzer"
-        ];
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ (import rust-overlay) ];
       };
-      dependencies = with pkgs; [
-        # default pkgs
-        rustToolchain
 
-        # additional pkgs
-        # pkg-config  # needed by -sys crates, e.g. openssl-sys
-      ];
+      # Project pins its toolchain in rust-toolchain.toml (git add it!); otherwise latest stable.
+      rustToolchain =
+        if builtins.pathExists ./rust-toolchain.toml then
+          pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
+        else
+          pkgs.rust-bin.stable.latest.default.override {
+            extensions = [
+              "rust-src"
+              "rust-analyzer"
+            ]; # default profile already has clippy + rustfmt
+          };
+
+      envVars = {
+        RUST_BACKTRACE = "1";
+        RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";
+      };
+
+      shellHook = ''
+        export PRJ_ROOT="$PWD"
+        echo "$(rustc --version) | $(cargo --version)"
+      '';
     in
     {
+      # mkShell (not NoCC): rustc needs a C compiler/linker
       devShells.${system}.default = pkgs.mkShell {
-        buildInputs = dependencies;
-        shellHook = ''
-          echo "Hello Rust!!"
-          echo "rustc_version: $(rustc --version)"
-          echo "cargo_version: $(cargo --version)"
-          export RUST_SRC_PATH="${rustToolchain}/lib/rustlib/src/rust/library"
-        '';
+        packages = [ rustToolchain ];
+        env = envVars;
+        inherit shellHook;
       };
     };
 }
