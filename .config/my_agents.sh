@@ -66,12 +66,11 @@ _coding_agents_launch() {
 
 	case "$agent_name" in
 	codex)
-		nix shell "$CODING_AGENTS_NODE" -c "$executable" \
-			-c check_for_update_on_startup=false "$@"
+		nix shell "$CODING_AGENTS_NODE" -c "$executable" -c check_for_update_on_startup=false "$@"
 		;;
 	claude)
-		DISABLE_UPDATES=1 nix shell "$CODING_AGENTS_NODE" \
-			-c "$executable" "$@"
+		# NOTE: native binary without nodejs
+		DISABLE_UPDATES=1 "$executable" "$@"
 		;;
 	esac
 }
@@ -84,6 +83,21 @@ my-claude() { _coding_agents_launch claude "$@"; }
 # ============================================================
 # Installation
 # ============================================================
+
+# Patch Claude's ELF interpreter for NixOS.
+# Keep glibc as a GC root to survive garbage collection.
+_coding_agents_patch_claude() {
+	local agent_directory=$1
+	local executable interpreter
+
+	executable=$(readlink -f "$agent_directory/node_modules/.bin/claude") || return
+
+	interpreter=$(nix shell nixpkgs#patchelf -c patchelf --print-interpreter "$executable") || return
+
+	nix build nixpkgs#glibc^out --out-link "$agent_directory/.glibc" || return
+
+	nix shell nixpkgs#patchelf -c patchelf --set-interpreter "$agent_directory/.glibc/lib/${interpreter##*/}" "$executable"
+}
 
 _coding_agents_install_latest() {
 	local agent_name=$1
@@ -108,8 +122,13 @@ _coding_agents_install_latest() {
 			"$package_name@latest"
 	) || return
 
+	if [[ $agent_name == claude ]]; then
+		_coding_agents_patch_claude "$agent_directory" || return
+	fi
+
 	# Verify the installation and print the installed version.
-	_coding_agents_launch "$agent_name" --version
+	_coding_agents_launch "$agent_name" --version || return
+	rm -rf -- "$agent_directory/.npm-cache"
 }
 
 # ============================================================
@@ -150,7 +169,15 @@ _coding_agents_manage_one() (
 		fi
 
 		_coding_agents_install_latest \
-			"$agent_name" "$agent_directory" "$package_name"
+			"$agent_name" "$agent_directory" "$package_name" || {
+				echo "$agent_name: install failed, cleaning up" >&2
+				rm -rf -- \
+					"$agent_directory/node_modules" \
+					"$agent_directory/package.json" \
+					"$agent_directory/package-lock.json" \
+					"$agent_directory/.glibc"
+				return 1
+			}
 		;;
 
 	update)
@@ -169,8 +196,7 @@ _coding_agents_manage_one() (
 			"$agent_directory/package.json" \
 			"$agent_directory/package-lock.json" \
 			"$agent_directory/.npm-cache" \
-			"$agent_directory/versions" \
-			"$agent_directory/current" &&
+			"$agent_directory/.glibc" &&
 			echo "$agent_name: deleted"
 		;;
 
