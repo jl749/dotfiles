@@ -36,8 +36,6 @@
 
       "spotify"
 
-      "claude-code"
-
       "steam"
       "steam-unwrapped"
 
@@ -69,11 +67,9 @@
 
     # UTILS
     # *common
-    unstable.claude-code # pulled from nixos-unstable via flake overlay
-    unstable.codex # pulled from nixos-unstable via flake overlay
     smartmontools
     jq
-    yt-dlp
+    unstable.yt-dlp # pulled from nixos-unstable via flake overlay
     # *screenshot
     grim # grim -t png -o {monitor_name} "myscreenshot.png"
     slurp # grim -g "$(slurp)"
