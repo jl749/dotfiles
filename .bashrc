@@ -80,77 +80,10 @@ rcp() {
 	return 0
 }
 
-# dotfiles utils
-# commits follow `<scope>: update #N`, numbered per scope
-#   dotup-status [scope...]   show changes and unpushed commits (all, or just those scopes)
-#   dotup-update <scope...>   one commit per scope: `<scope>: update #<next>`
-#   dotup-confirm          push the commits to the remote
-#   dotup <scope>          update + confirm in one go
-: "${DOTFILES:=$HOME/GIT/dotfiles}"
+# dotfiles utilities: dotup {status,commit,push,help}
+[ -f ~/.config/dotup.sh ] && . ~/.config/dotup.sh
 
-_dotup_path() {
-	case $1 in
-	nix) echo etc/nixos ;;
-	nvim) echo .config/nvim ;;
-	vimrc) echo .vimrc ;;
-	tmux) echo .tmux.conf ;;
-	bashrc) echo .bashrc ;;
-	vscode) echo .config/Code ;;
-	template) echo __nix_templates ;;
-	precommit) echo .pre-commit-config.yaml ;;
-	*)
-		echo "unknown scope: '$1' (nix nvim vimrc tmux bashrc vscode template precommit)" >&2
-		return 1
-		;;
-	esac
-}
+# TODO: dotsync
 
-dotup-status() {
-	local p=() unpushed s
-	for s in "$@"; do
-		p+=("$(_dotup_path "$s")") || return
-	done
-	[ ${#p[@]} -gt 0 ] && p=(-- "${p[@]}")
-	echo "== changes"
-	git -C "$DOTFILES" status --short "${p[@]}" | grep . || echo "(none)"
-	# commits made by dotup-update that dotup-confirm hasn't pushed yet
-	if unpushed=$(git -C "$DOTFILES" log --oneline '@{u}..HEAD' "${p[@]}" 2>/dev/null); then
-		echo "== unpushed commits"
-		echo "${unpushed:-(none)}"
-	fi
-}
-
-dotup-update() {
-	local s p n rc=0
-	if [ $# -eq 0 ]; then
-		echo "usage: dotup-update <scope...>" >&2
-		return 1
-	fi
-	# check every scope first so a typo doesn't leave half of them committed
-	for s in "$@"; do
-		_dotup_path "$s" >/dev/null || return
-	done
-	for s in "$@"; do
-		p=$(_dotup_path "$s")
-		git -C "$DOTFILES" add -- "$p" || {
-			rc=1
-			continue
-		}
-		if git -C "$DOTFILES" diff --cached --quiet -- "$p"; then
-			echo "no changes in $s ($p), skipped" >&2
-			continue
-		fi
-		n=$(git -C "$DOTFILES" log --format=%s | sed -nE "s/^$s: ?update ?#([0-9]+)\$/\1/p" | sort -n | tail -1)
-		# the pathspec keeps the commit to this scope even if other files are staged
-		git -C "$DOTFILES" commit -m "$s: update #$((n + 1))" -- "$p" || rc=1
-	done
-	return $rc
-}
-
-dotup-confirm() {
-	git -C "$DOTFILES" push
-}
-
-# dotup() {
-# 	dotup-update "$1" && dotup-confirm
-# }
+# coding agents: my-claude, my-codex, my_agents {install,update,delete,help}
+[ -f ~/.config/my_agents.sh ] && . ~/.config/my_agents.sh
